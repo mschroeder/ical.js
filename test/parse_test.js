@@ -283,6 +283,116 @@ suite('parserv2', function() {
         expected
       );
     });
+
+    test('rejects malformed iCalendar date-time values in strict mode', function() {
+      assert.throws(
+        () => subject._parseValue('20231008', 'date-time', ICAL.design.components.vevent),
+        /invalid date-time value: "20231008"/
+      );
+    });
+
+    test('accepts date-only iCalendar date-time values in lenient mode', function() {
+      ICAL.design.strict = false;
+      try {
+        assert.equal(
+          subject._parseValue('20231008', 'date-time', ICAL.design.components.vevent),
+          '2023-10-08'
+        );
+      } finally {
+        ICAL.design.strict = true;
+      }
+    });
+
+    test('does not apply iCalendar date-time validation to vCard values', function() {
+      assert.equal(
+        subject._parseValue('20231008', 'date-time', ICAL.design.components.vcard),
+        '2023-10-08'
+      );
+    });
+  });
+
+  suite('date-time values in multi-value properties', function() {
+    test('rejects malformed EXDATE values in strict mode', function() {
+      assert.throws(
+        () => subject([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'EXDATE:20231008T090000,20231009',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n')),
+        /invalid date-time value: "20231009"/
+      );
+    });
+
+    test('preserves date-only EXDATE values in lenient mode', function() {
+      let input = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'EXDATE:20231008T090000,20231009',
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+
+      ICAL.design.strict = false;
+      try {
+        let parsed = subject(input);
+        assert.deepEqual(parsed[2][0][1].find(property => property[0] === 'exdate').slice(3), [
+          '2023-10-08T09:00:00',
+          '2023-10-09'
+        ]);
+      } finally {
+        ICAL.design.strict = true;
+      }
+    });
+  });
+
+  suite('date-time values in PERIOD properties', function() {
+    test('rejects malformed start and end values in RDATE periods', function() {
+      for (let period of [
+        '20231008T::/P1D',
+        '20231008T090000/20231009T::'
+      ]) {
+        assert.throws(
+          () => subject([
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VEVENT',
+            'RDATE;VALUE=PERIOD:' + period,
+            'END:VEVENT',
+            'END:VCALENDAR'
+          ].join('\r\n')),
+          /invalid date-time value:/
+        );
+      }
+    });
+
+    test('rejects malformed FREEBUSY period values', function() {
+      assert.throws(
+        () => subject([
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'FREEBUSY:20231008T::/20231009T090000',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n')),
+        /invalid date-time value: "20231008T::"/
+      );
+    });
+
+    test('accepts valid date-time and duration period values', function() {
+      assert.doesNotThrow(() => subject([
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        'RDATE;VALUE=PERIOD:20231008T090000/20231008T100000,20231009T090000/PT1H',
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n')));
+    });
   });
 
   suite('#_eachLine', function() {

@@ -164,6 +164,69 @@ suite('design', function() {
           value
         );
       });
+      test('strict parsing rejects malformed date-time values before serialization', function() {
+        let input = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'DTSTART:20231008',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n');
+
+        for (let value of ['20231008', '2023-10-08T::']) {
+          let invalidInput = input.replace('20231008', value);
+          let error = assert.throws(() => ICAL.Component.fromString(invalidInput), Error);
+          assert.equal(error.message, 'invalid date-time value: "' + value + '"');
+        }
+      });
+      test('strict parsing accepts local and UTC date-time values', function() {
+        let input = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'DTSTART:20231008T090000',
+          'DTEND:20231008T100000Z',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n');
+
+        let component = ICAL.Component.fromString(input);
+        assert.include(component.toString(), 'DTSTART:20231008T090000');
+        assert.include(component.toString(), 'DTEND:20231008T100000Z');
+      });
+      test('lenient parsing preserves date-only date-time values', function() {
+        let input = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'DTSTART:20231008',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n');
+
+        ICAL.design.strict = false;
+        try {
+          let component = ICAL.Component.fromString(input);
+          assert.include(component.toString(), 'DTSTART:20231008');
+          assert.notInclude(component.toString(), 'T::');
+        } finally {
+          ICAL.design.strict = true;
+        }
+      });
+      test('explicit DATE values remain valid in strict mode', function() {
+        let input = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'DTSTART;VALUE=DATE:20231008',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n');
+
+        let component = ICAL.Component.fromString(input);
+        assert.include(component.toString(), 'DTSTART;VALUE=DATE:20231008');
+      });
       test('#toICAL invalid', function() {
         let value = subject.toICAL(
           'wheeeeeeeeeeeeee'
